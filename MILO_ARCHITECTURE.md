@@ -6,7 +6,7 @@
 - **Primary Operational Database:** Native Node.js SQLite (`node:sqlite` `DatabaseSync` in WAL mode stored in `data/milo.db`)
 - **Cloud Persistence & Auth:** Firebase Authentication + Cloud Firestore (`firebase-applet-config.json`, `firestore.rules`) and Cloud SQL PostgreSQL via Drizzle ORM (`src/db/schema.ts`, `src/db/index.ts`)
 - **Google Workspace OAuth:** Client-side OAuth integration for Google Drive, Gmail, and Google Contacts (`src/components/GoogleWorkspacePanel.tsx`)
-- **Browser Automation:** `playwright-core` driving headless Chromium with SSRF network filtering, prompt-injection sanitization (`sanitizeUntrustedWebText()`), multi-URL bounded research batches, and mandatory owner **Allow / Deny** gating
+- **Browser Automation:** `playwright-core` driving headless Chromium with URL validation, execution-time DNS A/AAAA checks, private/reserved IP filtering, prompt-injection sanitization (`sanitizeUntrustedWebText()`), multi-URL bounded research batches, and mandatory owner **Allow / Deny** gating
 - **AI SDKs:** `@google/genai` (server-side only) + standardized server-side adapters (`Groq`, `OpenRouter`, `Cerebras`, `Hugging Face`, `Ollama`, optional `OpenAI`/`Anthropic`/`DeepSeek`)
 
 ## Directory Layout
@@ -38,6 +38,6 @@ Browsers sandbox microphone access to open tabs. For true OS-level always-on `"H
 ## Security & Cost-Protection Boundaries
 1. All AI provider API keys reside exclusively on the server (`process.env`). Error logs redact Bearer tokens and key prefixes.
 2. `FREE_ONLY=true` defaults active across env and owner settings, strictly blocking paid providers/models.
-3. Playwright browser control enforces `validateSafeExternalUrl()` (blocking `localhost`, `127.0.0.1`, `169.254.*`, `10.*`, `192.168.*`, `file://`), blocks private subrequests via `page.route()`, sanitizes untrusted web text against prompt injection, and **never** executes without explicit owner **Allow** confirmation or an active scoped grant.
+3. Playwright browser control validates URL schemes/hostnames, checks DNS A/AAAA answers at execution time, rejects private/reserved IP ranges and blocks unsafe subrequests via `page.route()`, sanitizes untrusted web text against prompt injection, and requires explicit owner **Allow** confirmation or an active scoped grant. **Residual limitation:** Chromium performs its own DNS resolution after interception; use an egress proxy or network-level private-range deny policy to eliminate DNS-rebinding TOCTOU risk before broad public deployment.
 4. Workspace file writes and downloads are strictly sandboxed inside `data/milo_workspace/` (`resolveSafeWorkspacePath`) and verified via disk read-back.
 5. Owner session tokens reside in React memory (`Authorization: Bearer`), never in `localStorage`.
