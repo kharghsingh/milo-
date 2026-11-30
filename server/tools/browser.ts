@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import net from 'node:net';
+import { lookup } from 'node:dns/promises';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import {
@@ -89,37 +90,72 @@ export function validateSafeExternalUrl(rawUrl: string): URL {
     throw new Error('Blocked URL scheme: only http:// and https:// URLs are permitted.');
   }
 
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (
     host === 'localhost' ||
+    host.endsWith('.localhost') ||
     host === '0.0.0.0' ||
-    host === '::1' ||
     host.endsWith('.local') ||
     host.endsWith('.internal')
   ) {
     throw new Error('Blocked private or loopback hostname.');
   }
 
-  const ipVersion = net.isIP(host);
-  if (ipVersion === 4) {
-    const parts = host.split('.').map(Number);
-    const [a, b] = parts;
-    if (
-      a === 127 ||
-      a === 10 ||
-      a === 0 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
-    ) {
-      throw new Error('Blocked private, loopback, or link-local IP address.');
-    }
-  } else if (ipVersion === 6) {
-    if (host === '::1' || host.startsWith('fe80') || host.startsWith('fc') || host.startsWith('fd')) {
-      throw new Error('Blocked private IPv6 address.');
-    }
+  if (net.isIP(host) && isPrivateOrReservedIpAddress(host)) {
+    throw new Error('Blocked private, loopback, link-local, or reserved IP address.');
   }
 
+  return parsed;
+}
+
+/** Reject non-public address ranges, including CGNAT, documentation, multicast and mapped IPv6. */
+export function isPrivateOrReservedIpAddress(address: string): boolean {
+  const version = net.isIP(address);
+  if (version === 4) {
+    const [a, b, c] = address.split('.').map(Number);
+    return (
+      a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 0) ||
+      (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+      (a === 203 && b === 0 && c === 113)
+    );
+  }
+  if (version === 6) {
+    const normalized = address.toLowerCase();
+    return (
+      normalized === '::' || normalized === '::1' ||
+      normalized.startsWith('::ffff:') ||
+      normalized.startsWith('fc') || normalized.startsWith('fd') ||
+      /^fe[89ab]/.test(normalized) ||
+      normalized.startsWith('ff') ||
+      normalized.startsWith('2001:db8:')
+    );
+  }
+  return true;
+}
+
+/**
+ * Validate DNS answers at execution time. Mixed public/private answers are rejected.
+ * Note: request interception is defense-in-depth; strict DNS pinning still requires
+ * an egress proxy because Chromium performs its own DNS resolution after interception.
+ */
+export async function assertPubliclyResolvableUrl(rawUrl: string): Promise<URL> {
+  const parsed = validateSafeExternalUrl(rawUrl);
+  const host = parsed.hostname.replace(/^\[|\]$/g, '');
+  if (net.isIP(host)) return parsed;
+  let addresses: Array<{ address: string; family: number }>;
+  try {
+    addresses = await lookup(host, { all: true, verbatim: true });
+  } catch {
+    throw new Error('Blocked URL: hostname could not be resolved safely.');
+  }
+  if (addresses.length === 0 || addresses.some(({ address }) => isPrivateOrReservedIpAddress(address))) {
+    throw new Error('Blocked URL: hostname resolves to a private or reserved network address.');
+  }
   return parsed;
 }
 
@@ -236,17 +272,17 @@ export async function executeApprovedBrowserSession(id: string): Promise<Browser
     page.setDefaultTimeout(15000);
 
     // Block navigation or network requests to private/loopback networks
-    await page.route('**/*', (route) => {
+    await page.route('**/*', async (route) => {
       const reqUrl = route.request().url();
       if (!route.request().isNavigationRequest() && (reqUrl.startsWith('data:') || reqUrl.startsWith('blob:'))) {
-        route.continue();
+        await route.continue();
         return;
       }
       try {
-        validateSafeExternalUrl(reqUrl);
-        route.continue();
+        await assertPubliclyResolvableUrl(reqUrl);
+        await route.continue();
       } catch {
-        route.abort();
+        await route.abort('blockedbyclient');
       }
     });
 
@@ -260,7 +296,7 @@ export async function executeApprovedBrowserSession(id: string): Promise<Browser
       const stepNum = i + 1;
       try {
         if (step.type === 'goto') {
-          const target = validateSafeExternalUrl(step.url || session.url).toString();
+          const target = (await assertPubliclyResolvableUrl(step.url || session.url)).toString();
           await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 20000 });
           stepResults.push({ step: stepNum, type: 'goto', ok: true, detail: `Navigated to ${page.url()}` });
         } else if (step.type === 'click') {
@@ -396,7 +432,7 @@ export async function executeMultiUrlResearchBatch(
   const safeTargets: string[] = [];
   for (const raw of urls) {
     try {
-      const safe = validateSafeExternalUrl(raw).toString();
+      const safe = (await assertPubliclyResolvableUrl(raw)).toString();
       if (!safeTargets.includes(safe)) safeTargets.push(safe);
     } catch {
       // Skip unsafe URLs
@@ -416,17 +452,17 @@ export async function executeMultiUrlResearchBatch(
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
-    await page.route('**/*', (route) => {
+    await page.route('**/*', async (route) => {
       const reqUrl = route.request().url();
       if (!route.request().isNavigationRequest() && (reqUrl.startsWith('data:') || reqUrl.startsWith('blob:'))) {
-        route.continue();
+        await route.continue();
         return;
       }
       try {
-        validateSafeExternalUrl(reqUrl);
-        route.continue();
+        await assertPubliclyResolvableUrl(reqUrl);
+        await route.continue();
       } catch {
-        route.abort();
+        await route.abort('blockedbyclient');
       }
     });
 

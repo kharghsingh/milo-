@@ -25,3 +25,10 @@
 | Firestore Rules Validation (`npx eslint firestore.rules`) | Zero rule lint errors | Passed with zero errors | PASS |
 | TypeScript Check (`tsc --noEmit`) | Zero type or missing-import errors | Passed with zero errors | PASS |
 | Production Bundle (`vite build`) | Zero bundle errors | Compiled successfully | PASS |
+
+## Development-branch regression coverage (not yet executed)
+
+- Added deterministic tests for private/reserved IPv4, IPv6, IPv4-mapped IPv6, CGNAT, documentation, benchmarking and multicast ranges.
+- Added execution-time DNS answer checks to both browser automation paths and every intercepted HTTP(S) request.
+- **Status: PENDING** — this connector session can update GitHub source files but cannot run the repository's Node/Bun test environment. Do not treat these new checks as passing until `npm test`, `npm run lint`, and `npm run build` run in AI Studio or a local checkout.
+- **Residual risk:** Chromium resolves DNS independently after interception; use an egress proxy/network policy to close DNS-rebinding TOCTOU risk before broad public deployment.
