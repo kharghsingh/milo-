@@ -90,7 +90,7 @@ export function validateSafeExternalUrl(rawUrl: string): URL {
     throw new Error('Blocked URL scheme: only http:// and https:// URLs are permitted.');
   }
 
-  const host = parsed.hostname.toLowerCase().replace(/^\\[|\\]$/g, '');
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (
     host === 'localhost' ||
     host.endsWith('.localhost') ||
@@ -145,7 +145,7 @@ export function isPrivateOrReservedIpAddress(address: string): boolean {
  */
 export async function assertPubliclyResolvableUrl(rawUrl: string): Promise<URL> {
   const parsed = validateSafeExternalUrl(rawUrl);
-  const host = parsed.hostname.replace(/^\\[|\\]$/g, '');
+  const host = parsed.hostname.replace(/^\[|\]$/g, '');
   if (net.isIP(host)) return parsed;
   let addresses: Array<{ address: string; family: number }>;
   try {
