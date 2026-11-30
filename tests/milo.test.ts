@@ -40,6 +40,7 @@ import {
   requestBrowserPermission,
   sanitizeUntrustedWebText,
   validateSafeExternalUrl,
+  isPrivateOrReservedIpAddress,
 } from '../server/tools/browser.ts';
 import {
   deleteWorkspaceFile,
@@ -306,6 +307,29 @@ async function main() {
       assert.equal(denied?.status, 'denied');
       assert.equal(denied?.verified, false);
       return `SSRF blocked 4/4; Chromium available=${caps.available}; Permission gate verified`;
+    }
+  );
+
+  // 9a. Browser SSRF regression coverage for non-public address ranges
+  await runTest(
+    'Browser Security: Private, Reserved & Mapped IP Rejection',
+    'Rejects private, loopback, link-local, CGNAT, documentation, multicast and mapped IPv6 ranges while allowing public IPs',
+    () => {
+      for (const ip of [
+        '127.0.0.1', '10.0.0.1', '172.16.0.1', '192.168.1.1',
+        '169.254.169.254', '100.64.0.1', '198.18.0.1',
+        '192.0.2.10', '198.51.100.10', '203.0.113.10',
+        '224.0.0.1', '::1', 'fc00::1', 'fd12::1',
+        'fe80::1', 'ff02::1', '::ffff:127.0.0.1',
+      ]) {
+        assert.equal(isPrivateOrReservedIpAddress(ip), true, `Expected ${ip} to be blocked`);
+      }
+      for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111']) {
+        assert.equal(isPrivateOrReservedIpAddress(ip), false, `Expected ${ip} to be public`);
+      }
+      assert.throws(() => validateSafeExternalUrl('http://127.0.0.1/admin'));
+      assert.throws(() => validateSafeExternalUrl('http://[::1]/admin'));
+      return 'Private/reserved IPv4, IPv6 and mapped-address ranges rejected; public IPs allowed';
     }
   );
 
