@@ -1,0 +1,6 @@
+{
+  "name": "MILO",
+  "description": "MILO — Your AI Life Partner. Central intelligence, persistent memory, digital twin, research engine, voice assistant, and autonomous task orchestration.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
