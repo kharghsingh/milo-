@@ -1,5 +1,13 @@
 # MILO Changelog
 
+## Unreleased — Browser SSRF Defense-in-Depth (2026-11-30)
+- Added DNS A/AAAA resolution checks at execution time; reject domains with private/reserved answers, including mixed public/private answers.
+- Expanded IP range rejection to cover CGNAT, benchmarking, documentation, multicast, IPv6 unique-local/link-local, and IPv4-mapped IPv6.
+- Applied async DNS checks to both Playwright automation flows and intercepted HTTP(S) requests.
+- Added deterministic regression tests for the expanded IP blocklist.
+- **Verification pending:** tests, TypeScript check, and production build have not been executed in this connector session. Chromium DNS rebinding remains a residual TOCTOU risk without an egress proxy.
+
+
 ## v0.4.0 — Ultra-Fast Streaming, Personal Discovery, Confirmed Memory & "Hello MILO" Voice Pipeline (2026-11-30)
 - **Ultra-Fast AI Response Engine (`server.ts`, `server/ai/router.ts`, `server/ai/providers.ts`, `server/db.ts`):**
   - Replaced blocking pre-LLM `analyzeRequest` network round-trip on `/api/chat/stream` with `<1ms` local `fastClassifyRequest()` (`3.4ms` measured across 3 classifications).
